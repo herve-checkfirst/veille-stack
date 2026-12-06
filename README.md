@@ -159,6 +159,12 @@ sans précautions.
   est lu par son API Google Reader, Linkding par son API REST.
 - **Deux clés Meilisearch** : la clé maîtresse (dans `.env`) pour les
   connecteurs, qui écrivent ; la clé de recherche, lecture seule, pour la page.
+- **Pas de root là où ce n'est pas nécessaire.** Meilisearch, la page de
+  recherche et les connecteurs tournent entièrement sous un utilisateur non
+  privilégié. FreshRSS, RSS-Bridge et Linkding gardent un processus maître
+  root (Apache, nginx, php-fpm, démarrage), mais tout ce qui traite les
+  requêtes tourne sous `www-data`. Tous les conteneurs ont
+  `no-new-privileges`.
 - **Les articles ne sont jamais réécrits** : titre, lien et résumé tels que
   l'éditeur les a publiés. On doit pouvoir citer et vérifier.
 

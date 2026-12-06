@@ -46,6 +46,8 @@ services:
       - freshrss_extensions:/var/www/FreshRSS/extensions
     ports:
       - "${BIND_ADDR:?set BIND_ADDR in .env}:8080:80"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Création de flux pour les sites qui n'en ont pas --------------------
@@ -60,6 +62,8 @@ services:
       - rssbridge_cache:/app/cache
     ports:
       - "${BIND_ADDR:?}:8081:80"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Favoris ---------------------------------------------------------------
@@ -76,6 +80,8 @@ services:
       - linkding_data:/etc/linkding/data
     ports:
       - "${BIND_ADDR:?}:9090:9090"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Moteur de recherche -------------------------------------------------
@@ -83,8 +89,23 @@ services:
   # Il ne lit aucune base lui-même : les connecteurs lui poussent du JSON. La
   # page de recherche l'interroge depuis le navigateur, d'où le port publié.
   # En production, Meilisearch refuse de démarrer sans clé maîtresse.
+  # Le volume est créé appartenant à root : ce conteneur, lancé une fois avant
+  # Meilisearch, le donne à l'utilisateur 1000, puis s'arrête.
+  meilisearch-init:
+    image: busybox:1.37
+    command: ["chown", "-R", "1000:1000", "/meili_data"]
+    volumes:
+      - meili_data:/meili_data
+    network_mode: none
+    restart: "no"
+
   meilisearch:
     image: getmeili/meilisearch:v1.10
+    # L'image tourne en root par défaut ; rien ne l'exige.
+    user: "1000:1000"
+    depends_on:
+      meilisearch-init:
+        condition: service_completed_successfully
     environment:
       MEILI_ENV: production
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
@@ -93,6 +114,8 @@ services:
       - meili_data:/meili_data
     ports:
       - "${BIND_ADDR:?}:7700:7700"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Page de recherche -----------------------------------------------------
@@ -101,11 +124,14 @@ services:
   # navigateur qui interroge Meilisearch, avec la clé de recherche (lecture
   # seule) écrite par setup.sh dans search-ui/config.js.
   search-ui:
-    image: nginx:alpine
+    # Variante officielle sans root : écoute sur 8080, aucun processus root.
+    image: nginxinc/nginx-unprivileged:alpine
     volumes:
       - ./search-ui:/usr/share/nginx/html:ro
     ports:
-      - "${BIND_ADDR:?}:8082:80"
+      - "${BIND_ADDR:?}:8082:8080"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Connecteur Linkding -> Meilisearch ----------------------------------
@@ -130,6 +156,10 @@ services:
       - ./connectors:/connectors:ro
     working_dir: /connectors
     command: ["python3", "linkding_sync.py"]
+    # Ils ne font que lire une API et en appeler une autre : aucun droit requis.
+    user: "65534:65534"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # --- Connecteur FreshRSS -> Meilisearch ----------------------------------
@@ -154,6 +184,10 @@ services:
       - ./connectors:/connectors:ro
     working_dir: /connectors
     command: ["python3", "freshrss_sync.py"]
+    # Ils ne font que lire une API et en appeler une autre : aucun droit requis.
+    user: "65534:65534"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:
