@@ -1,0 +1,4 @@
+.env
+search-ui/config.js
+__pycache__/
+.DS_Store

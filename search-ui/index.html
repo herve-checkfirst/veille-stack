@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Base de veille — recherche</title>
+<style>
+/* ---------------------------------------------------------------------------
+   Colour tokens. Components below never reference raw colours.
+   --------------------------------------------------------------------------- */
+:root {
+  --primary-text-dark: #323338;
+  --secondary-text-dark: #676879;
+  --neutral-bkg: #f6f6f6;
+  --light-primary-bkg: #dcdfec;
+  --gray-accent-bkg: #f5f6f8;
+  --layout-border-ui: #e6e9ef;
+  --light-ui-gray: #c5c7d0;
+  --accent-blue: #0073ea;
+  --accent-blue-hover: #0060b9;
+  --green-positive: #258750;
+  --negative-red: #d83a52;
+  --dark-blue: #292f4c;
+
+  /* Semantic, per source — deliberately separate from the interaction accent
+     so "this is a bookmark" never reads as "this is clickable". */
+  --src-linkding: #0073ea;
+  --src-freshrss: #258750;
+
+  --surface: #ffffff;
+  --ground: var(--neutral-bkg);
+  --text: var(--primary-text-dark);
+  --text-muted: var(--secondary-text-dark);
+  --border: var(--layout-border-ui);
+  --chip-bg: var(--gray-accent-bkg);
+  --highlight-bg: #fff3c4;
+  --highlight-text: #573a00;
+
+  --radius: 4px;
+  --gap: 16px;
+}
+
+/* The app itself is light-only, so dark mode is an addition rather than a
+   port. Tokens are redefined; components below never reference raw colours. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #1e2132;
+    --ground: #161824;
+    --text: #e8eaf2;
+    --text-muted: #9ba0b8;
+    --border: #2c3048;
+    --chip-bg: #262a3e;
+    --accent-blue: #4a9bff;
+    --accent-blue-hover: #6badff;
+    --src-linkding: #4a9bff;
+    --src-freshrss: #4caf7d;
+    --highlight-bg: #4a3d00;
+    --highlight-text: #ffe89e;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #1e2132;
+  --ground: #161824;
+  --text: #e8eaf2;
+  --text-muted: #9ba0b8;
+  --border: #2c3048;
+  --chip-bg: #262a3e;
+  --accent-blue: #4a9bff;
+  --accent-blue-hover: #6badff;
+  --src-linkding: #4a9bff;
+  --src-freshrss: #4caf7d;
+  --highlight-bg: #4a3d00;
+  --highlight-text: #ffe89e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  /* Figtree and Poppins are the app's faces. They are not embedded here — a
+     font CDN would be blocked, and a silent fallback is worse than an
+     explicit system stack. */
+  font-family: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--ground);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: 'Poppins', 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
+  margin: 0;
+  text-wrap: balance;
+}
+
+a { color: var(--accent-blue); text-decoration: none; }
+a:hover { color: var(--accent-blue-hover); text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+/* --- Header --------------------------------------------------------------- */
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 20px 24px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.header-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.brand { display: flex; flex-direction: column; gap: 2px; }
+.brand h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.brand .sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.searchbox { flex: 1 1 320px; position: relative; }
+.searchbox input {
+  width: 100%;
+  padding: 11px 14px 11px 40px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--light-ui-gray);
+  border-radius: var(--radius);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.searchbox input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px rgba(0, 115, 234, .12);
+}
+.searchbox input::placeholder { color: var(--light-ui-gray); }
+.searchbox svg {
+  position: absolute; left: 13px; top: 50%;
+  transform: translateY(-50%);
+  width: 16px; height: 16px;
+  stroke: var(--text-muted); fill: none; stroke-width: 2;
+  pointer-events: none;
+}
+
+.theme-toggle {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+}
+.theme-toggle:hover { border-color: var(--light-ui-gray); color: var(--text); }
+
+/* --- Layout --------------------------------------------------------------- */
+.shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; }
+  aside { position: static !important; }
+}
+
+/* --- Facets --------------------------------------------------------------- */
+aside { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 22px; }
+.facet h2 {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  margin-bottom: 9px;
+}
+.facet-list { display: flex; flex-direction: column; gap: 1px; }
+.facet-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  width: 100%;
+  transition: background .12s ease;
+}
+.facet-item:hover { background: var(--chip-bg); }
+.facet-item[aria-pressed="true"] { background: var(--chip-bg); font-weight: 600; }
+.facet-item .dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--light-ui-gray);
+}
+.facet-item[data-source="linkding"] .dot { background: var(--src-linkding); }
+.facet-item[data-source="freshrss"] .dot { background: var(--src-freshrss); }
+.facet-item .label { flex: 1; }
+.facet-item .count {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.clear-all {
+  border: none; background: none; padding: 0;
+  font: inherit; font-size: 12px;
+  color: var(--accent-blue); cursor: pointer;
+  text-align: left;
+}
+.clear-all:hover { text-decoration: underline; }
+
+/* --- Results -------------------------------------------------------------- */
+.results-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.stats { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.stats strong { color: var(--text); font-weight: 600; }
+
+select.sort {
+  font: inherit; font-size: 13px;
+  padding: 6px 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.hits { display: flex; flex-direction: column; gap: 10px; }
+
+/* The source stripe is the one piece of ornament, and it carries meaning:
+   colour identifies the source at a glance while scanning a mixed list. */
+.hit {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--light-ui-gray);
+  border-radius: var(--radius);
+  padding: 15px 17px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+  /* Contains the children's margins. Without it the article box grows past the
+     painted background and the source stripe overshoots the card. */
+  display: flow-root;
+}
+.hit:hover {
+  box-shadow: 0 1px 3px rgba(50, 51, 56, .08);
+  border-color: var(--light-ui-gray);
+}
+.hit[data-source="linkding"] { border-left-color: var(--src-linkding); }
+.hit[data-source="freshrss"] { border-left-color: var(--src-freshrss); }
+
+.hit-top {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 6px; flex-wrap: wrap;
+}
+.src-badge {
+  font-size: 10px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 2px 6px; border-radius: 3px;
+  color: #fff;
+}
+.src-badge[data-source="linkding"] { background: var(--src-linkding); }
+.src-badge[data-source="freshrss"] { background: var(--src-freshrss); }
+
+.meta { font-size: 12px; color: var(--text-muted); }
+.meta .sep { opacity: .45; margin: 0 5px; }
+
+.hit h3 { font-size: 15.5px; font-weight: 600; line-height: 1.35; margin-bottom: 5px; }
+.hit h3 a { color: var(--text); }
+.hit h3 a:hover { color: var(--accent-blue); text-decoration: none; }
+
+.snippet {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.55;
+  /* Keeps a mixed list scannable: three lines is enough to judge relevance. */
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+mark {
+  background: var(--highlight-bg);
+  color: var(--highlight-text);
+  padding: 0 1px; border-radius: 2px;
+}
+
+.hit-foot {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 10px; flex-wrap: wrap;
+}
+.tag {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--chip-bg);
+  color: var(--text-muted);
+  border: none; font-family: inherit; cursor: pointer;
+}
+.tag:hover { color: var(--accent-blue); }
+.flag {
+  font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .05em;
+  padding: 2px 7px; border-radius: 3px;
+  border: 1px solid currentColor;
+}
+.flag.unread { color: var(--accent-blue); }
+.flag.pdf { color: var(--green-positive); }
+.flag.starred { color: #b8860b; }
+:root[data-theme="dark"] .flag.starred { color: #e0b64a; }
+
+.load-more {
+  margin-top: 4px;
+  padding: 11px 18px;
+  font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--accent-blue);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  align-self: center;
+  transition: border-color .15s ease, background .15s ease;
+}
+.load-more:hover:not(:disabled) {
+  border-color: var(--accent-blue);
+  background: var(--chip-bg);
+}
+.load-more:disabled { color: var(--text-muted); cursor: default; }
+.load-more .remaining { font-weight: 400; color: var(--text-muted); }
+
+.empty {
+  text-align: center; padding: 56px 24px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+.empty strong { display: block; color: var(--text); margin-bottom: 5px; font-size: 15px; }
+
+.error {
+  padding: 16px 18px;
+  border: 1px solid var(--negative-red);
+  border-left: 3px solid var(--negative-red);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.error strong { color: var(--negative-red); display: block; margin-bottom: 4px; }
+.error code {
+  display: block; margin-top: 8px; font-size: 12px;
+  color: var(--text-muted); word-break: break-all;
+}
+
+footer {
+  max-width: 1180px; margin: 0 auto;
+  padding: 0 24px 32px;
+  font-size: 12px; color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <h1>Base de veille</h1>
+      <span class="sub">Favoris · Flux RSS</span>
+    </div>
+    <div class="searchbox">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"></circle>
+        <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+      </svg>
+      <input id="q" type="search" placeholder="Chercher dans les favoris et les flux…"
+             autocomplete="off" autofocus aria-label="Search">
+    </div>
+    <button class="theme-toggle" id="theme" title="Switch theme" aria-label="Switch theme">◐</button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside>
+    <div class="facet">
+      <h2>Source</h2>
+      <div class="facet-list" id="f-source"></div>
+    </div>
+    <div class="facet">
+      <h2>Year</h2>
+      <div class="facet-list" id="f-year"></div>
+    </div>
+    <div class="facet">
+      <h2>Tag</h2>
+      <div class="facet-list" id="f-tags"></div>
+    </div>
+    <button class="clear-all" id="clear" hidden>Clear all filters</button>
+  </aside>
+
+  <main>
+    <div class="results-head">
+      <div class="stats" id="stats">Loading…</div>
+      <select class="sort" id="sort" aria-label="Sort results">
+        <option value="">Sort by relevance</option>
+        <option value="date:desc">Newest first</option>
+        <option value="date:asc">Oldest first</option>
+        <option value="title:asc">Title A–Z</option>
+      </select>
+    </div>
+    <div class="hits" id="hits"></div>
+    <button class="load-more" id="more" hidden></button>
+  </main>
+</div>
+
+<footer id="foot"></footer>
+
+<script src="config.js"></script>
+<script>
+// --- Configuration ----------------------------------------------------------
+// The browser calls Meilisearch directly, so the URL must be reachable from the
+// machine running the browser — not a compose service name.
+//
+// config.js is written by setup.sh: the Meilisearch URL and its built-in
+// "Default Search API Key". That key MUST be search-only: this page is served
+// to the browser, so anyone who can open it can read the key. Never the master
+// key, never the admin key.
+//
+// localStorage overrides both, for testing against another instance.
+const DEFAULTS = Object.assign(
+  { url: 'http://localhost:7700', key: '' },
+  window.VEILLE_CONFIG || {},
+);
+const MEILI_URL = localStorage.getItem('meili_url') || DEFAULTS.url;
+const MEILI_KEY = localStorage.getItem('meili_key') || DEFAULTS.key;
+const INDEX = 'knowledge';
+
+const SOURCE_LABEL = {
+  linkding: 'Bookmark',
+  freshrss: 'Article',
+};
+
+const PAGE = 40;
+// `offset` is how many results are already on screen. Every change of query,
+// filter or sort resets it — see run(), which is the only place it grows.
+const state = { q: '', source: null, year: null, tag: null, sort: '', offset: 0 };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Meilisearch returns highlights wrapped in these sentinels. Escape first, then
+// swap the sentinels for <mark> — so a title containing "<script>" stays inert.
+const markup = (s) => esc(s)
+  .replaceAll('__ais-highlight__', '<mark>')
+  .replaceAll('__/ais-highlight__', '</mark>');
+
+function filters() {
+  const f = [];
+  if (state.source) f.push(`source = "${state.source}"`);
+  if (state.year) f.push(`year = ${state.year}`);
+  if (state.tag) f.push(`tags = "${state.tag}"`);
+  return f;
+}
+
+async function search(offset = 0) {
+  const body = {
+    q: state.q,
+    limit: PAGE,
+    offset,
+    filter: filters(),
+    facets: ['source', 'year', 'tags'],
+    attributesToHighlight: ['title', 'content', 'author', 'description'],
+    highlightPreTag: '__ais-highlight__',
+    highlightPostTag: '__/ais-highlight__',
+    attributesToCrop: ['content'],
+    cropLength: 45,
+  };
+  if (state.sort) body.sort = [state.sort];
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (MEILI_KEY) headers['Authorization'] = `Bearer ${MEILI_KEY}`;
+
+  const res = await fetch(`${MEILI_URL}/indexes/${INDEX}/search`, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+function renderFacet(el, dist, key, opts = {}) {
+  const entries = Object.entries(dist || {});
+  if (!entries.length) { el.innerHTML = ''; return; }
+
+  entries.sort(opts.byValue
+    ? (a, b) => b[0].localeCompare(a[0])
+    : (a, b) => b[1] - a[1]);
+
+  el.innerHTML = entries.slice(0, opts.limit || 99).map(([value, count]) => {
+    const active = String(state[key]) === String(value);
+    const label = key === 'source' ? (SOURCE_LABEL[value] || value) : value;
+    return `<button class="facet-item" data-facet="${key}" data-value="${esc(value)}"
+             ${key === 'source' ? `data-source="${esc(value)}"` : ''}
+             aria-pressed="${active}">
+      ${key === 'source' ? '<span class="dot"></span>' : ''}
+      <span class="label">${esc(label)}</span>
+      <span class="count">${count}</span>
+    </button>`;
+  }).join('');
+}
+
+function renderHit(hit) {
+  const fmt = hit._formatted || {};
+  const src = hit.source;
+  const date = hit.date ? String(hit.date).slice(0, 10) : '';
+
+  const bits = [];
+  if (hit.author) bits.push(markup(fmt.author || hit.author));
+  else if (hit.description) bits.push(markup(fmt.description || hit.description));
+  if (date) bits.push(esc(date));
+
+  const snippet = fmt.content || hit.content || '';
+  const flags = [];
+  if (hit.unread) flags.push('<span class="flag unread">Unread</span>');
+  if (hit.starred) flags.push('<span class="flag starred">Starred</span>');
+  if (hit.has_file) flags.push('<span class="flag pdf">PDF</span>');
+
+  const title = markup(fmt.title || hit.title);
+  // esc() neutralises quotes, so the attribute cannot be broken out of — but it
+  // leaves the SCHEME intact, and `javascript:…` survives escaping and still
+  // runs on click. Indexed URLs come from Linkding and FreshRSS, where a hostile
+  // one can be entered by hand, so the scheme is allow-listed here rather than
+  // trusted. A rejected URL degrades to plain text, never a live link.
+  const safeUrl = /^https?:\/\//i.test(hit.url || '') ? hit.url : '';
+  const heading = safeUrl
+    ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+    : title;
+
+  return `<article class="hit" data-source="${esc(src)}">
+    <div class="hit-top">
+      <span class="src-badge" data-source="${esc(src)}">${esc(SOURCE_LABEL[src] || src)}</span>
+      ${bits.length ? `<span class="meta">${bits.join('<span class="sep">·</span>')}</span>` : ''}
+    </div>
+    <h3>${heading}</h3>
+    ${snippet ? `<p class="snippet">${markup(snippet)}</p>` : ''}
+    ${(hit.tags?.length || flags.length) ? `<div class="hit-foot">
+      ${(hit.tags || []).map((t) =>
+        `<button class="tag" data-facet="tag" data-value="${esc(t)}">${esc(t)}</button>`).join('')}
+      ${flags.join('')}
+    </div>` : ''}
+  </article>`;
+}
+
+/* `append` distinguishes "load more" from every other path. A new query, filter
+   or sort replaces the list and resets the offset; only the button appends. */
+async function run({ append = false } = {}) {
+  const more = $('more');
+  if (!append) state.offset = 0;
+
+  try {
+    const r = await search(state.offset);
+    const shown = state.offset + r.hits.length;
+
+    $('stats').innerHTML =
+      `<strong>${r.estimatedTotalHits}</strong> result${r.estimatedTotalHits === 1 ? '' : 's'}` +
+      (state.q ? ` for “${esc(state.q)}”` : '') +
+      ` <span class="sep">·</span> ${r.processingTimeMs} ms`;
+
+    // Facet counts describe the whole result set, not the page, so they are
+    // only refreshed when the query itself changed.
+    if (!append) {
+      const d = r.facetDistribution || {};
+      renderFacet($('f-source'), d.source, 'source');
+      renderFacet($('f-year'), d.year, 'year', { byValue: true });
+      renderFacet($('f-tags'), d.tags, 'tag', { limit: 10 });
+      $('clear').hidden = !(state.source || state.year || state.tag);
+    }
+
+    const html = r.hits.map(renderHit).join('');
+    if (append) {
+      $('hits').insertAdjacentHTML('beforeend', html);
+    } else {
+      $('hits').innerHTML = r.hits.length ? html
+        : `<div class="empty"><strong>Nothing matched</strong>
+           Try a different word, or clear the filters on the left.</div>`;
+    }
+
+    state.offset = shown;
+
+    const remaining = r.estimatedTotalHits - shown;
+    more.hidden = remaining <= 0;
+    more.disabled = false;
+    more.innerHTML = `Load more <span class="remaining">· ${remaining} left</span>`;
+
+    $('foot').textContent =
+      `Index “${INDEX}” · ${MEILI_URL} · favoris et articles de flux, au même endroit.`;
+  } catch (err) {
+    more.hidden = true;
+    // On a failed "load more", keep what is already on screen rather than
+    // wiping a page the reader may be halfway through.
+    if (!append) {
+      // Name the actual cause. Every failure here arrives as one opaque
+      // Error, and the browser reports a rejected cross-origin request as a
+      // generic network error, so the three are easy to confuse — the earlier
+      // wording blamed CORS, which is almost never it: Meilisearch allows any
+      // origin unless told otherwise.
+      //
+      // Order matters: only fall through to "unreachable" once every status
+      // we recognise is ruled out. A reply with a status code, whatever it
+      // says, proves the engine was reached.
+      let title = 'Search unavailable';
+      let hint;
+      if (/^40[13]\b/.test(err.message)) {
+        hint = `Meilisearch refused the key this page is using. It must be a
+                <strong>search-only</strong> key, never the master key.`;
+      } else if (/^404\b/.test(err.message)) {
+        // Expected on a fresh stack, so say so rather than raising an alarm:
+        // the index appears only when a connector first writes to it.
+        title = 'Nothing indexed yet';
+        hint = `The engine is running, but index “${esc(INDEX)}” does not exist.
+                It is created by the first connector run, once you have saved a bookmark or subscribed to a feed — check their logs
+                (<code>docker compose logs linkding-sync freshrss-sync</code>) and that
+                <code>setup.sh</code> ran to the end.`;
+      } else {
+        hint = `Cannot reach ${esc(MEILI_URL)} — check the engine is up
+                (<code>docker compose ps</code>) and that port 7700 is reachable from this browser.`;
+      }
+      $('hits').innerHTML = `<div class="error">
+        <strong>${title}</strong>
+        ${hint}
+        <code>${esc(err.message)}</code></div>`;
+      $('stats').textContent = '';
+    } else {
+      more.hidden = false;
+      more.disabled = false;
+      more.textContent = 'Could not load more — retry';
+    }
+  }
+}
+
+// --- Events -----------------------------------------------------------------
+let timer;
+$('q').addEventListener('input', (e) => {
+  state.q = e.target.value;
+  clearTimeout(timer);
+  timer = setTimeout(run, 130);
+});
+
+$('sort').addEventListener('change', (e) => { state.sort = e.target.value; run(); });
+
+$('clear').addEventListener('click', () => {
+  state.source = state.year = state.tag = null;
+  run();
+});
+
+$('more').addEventListener('click', (e) => {
+  // Disabling guards against a double-click queueing the same page twice.
+  e.currentTarget.disabled = true;
+  e.currentTarget.textContent = 'Loading…';
+  run({ append: true });
+});
+
+// One delegated handler: facet buttons and result tags share the same
+// data-facet/data-value contract, so both toggle the same way.
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-facet]');
+  if (!btn) return;
+  const key = btn.dataset.facet;
+  const value = btn.dataset.value;
+  state[key] = String(state[key]) === String(value) ? null : value;
+  run();
+});
+
+const themeBtn = $('theme');
+themeBtn.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('theme', next);
+});
+document.documentElement.dataset.theme =
+  localStorage.getItem('theme') ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+run();
+</script>
+</body>
+</html>

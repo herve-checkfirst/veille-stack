@@ -1,0 +1,164 @@
+# Une stack de veille : FreshRSS + RSS-Bridge + Linkding + Meilisearch.
+#
+# Démarrage : ./setup.sh (voir README.md). Docker Compose v2 (`docker compose`).
+#
+# Tous les ports sont publiés sur ${BIND_ADDR}, 127.0.0.1 par défaut : la stack
+# n'est joignable que depuis la machine qui la fait tourner. Le `:?` fait
+# échouer le démarrage si la variable manque, au lieu de publier en silence sur
+# 0.0.0.0 — c'est ce que ferait Compose avec une valeur vide.
+#
+# Pas de base de données à part : FreshRSS et Linkding utilisent SQLite, dans
+# leur volume. Suffisant pour une personne ou un petit groupe.
+
+services:
+
+  # --- Agrégateur de flux --------------------------------------------------
+  #
+  # Installation automatique au premier démarrage (FRESHRSS_INSTALL et
+  # FRESHRSS_USER), API Google Reader activée : le connecteur freshrss-sync et
+  # les applications mobiles s'en servent. Ces deux variables ne sont lues
+  # qu'au tout premier démarrage, quand le volume est vide.
+  freshrss:
+    image: freshrss/freshrss:latest
+    environment:
+      TZ: Europe/Paris
+      # Relève des flux toutes les 20 minutes.
+      CRON_MIN: "*/20"
+      # Depuis juin 2026, FreshRSS refuse les flux servis par une adresse
+      # interne (protection anti-SSRF). Sans cette ligne, s'abonner à un flux
+      # RSS-Bridge échoue (« URL is not allowed to be resolved ») alors que les
+      # deux conteneurs vont bien. Le format est host:port : « rss-bridge »
+      # seul ne marche pas.
+      INTERNAL_HOST_ALLOWLIST: rss-bridge:80
+      FRESHRSS_INSTALL: |-
+        --api-enabled
+        --base-url http://${PUBLIC_HOST:?}:8080
+        --db-type sqlite
+        --default-user ${ADMIN_USER:?}
+        --language fr
+      FRESHRSS_USER: |-
+        --api-password ${FRESHRSS_API_PASSWORD:?}
+        --language fr
+        --password ${ADMIN_PASSWORD:?}
+        --user ${ADMIN_USER:?}
+    volumes:
+      - freshrss_data:/var/www/FreshRSS/data
+      - freshrss_extensions:/var/www/FreshRSS/extensions
+    ports:
+      - "${BIND_ADDR:?set BIND_ADDR in .env}:8080:80"
+    restart: unless-stopped
+
+  # --- Création de flux pour les sites qui n'en ont pas --------------------
+  #
+  # Sans état : RSS-Bridge va chercher une page à la demande et la convertit
+  # en flux. Dans FreshRSS, abonnez-vous à l'adresse interne
+  # http://rss-bridge/?action=display&... (le nom du service), pas à localhost.
+  rss-bridge:
+    image: rssbridge/rss-bridge:latest
+    volumes:
+      - ./rss-bridge-config:/config:ro
+      - rssbridge_cache:/app/cache
+    ports:
+      - "${BIND_ADDR:?}:8081:80"
+    restart: unless-stopped
+
+  # --- Favoris ---------------------------------------------------------------
+  #
+  # L'image `latest-plus` embarque Chromium : Linkding archive alors la page
+  # entière (HTML autonome) à chaque favori. Plus lourde (~1 Go), mais c'est ce
+  # qui fait d'un favori une copie qui survit à la disparition de la page.
+  linkding:
+    image: sissbruecker/linkding:latest-plus
+    environment:
+      LD_SUPERUSER_NAME: ${ADMIN_USER:?}
+      LD_SUPERUSER_PASSWORD: ${ADMIN_PASSWORD:?}
+    volumes:
+      - linkding_data:/etc/linkding/data
+    ports:
+      - "${BIND_ADDR:?}:9090:9090"
+    restart: unless-stopped
+
+  # --- Moteur de recherche -------------------------------------------------
+  #
+  # Il ne lit aucune base lui-même : les connecteurs lui poussent du JSON. La
+  # page de recherche l'interroge depuis le navigateur, d'où le port publié.
+  # En production, Meilisearch refuse de démarrer sans clé maîtresse.
+  meilisearch:
+    image: getmeili/meilisearch:v1.10
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meili_data:/meili_data
+    ports:
+      - "${BIND_ADDR:?}:7700:7700"
+    restart: unless-stopped
+
+  # --- Page de recherche -----------------------------------------------------
+  #
+  # Une page HTML statique. Le conteneur ne fait que la servir : c'est le
+  # navigateur qui interroge Meilisearch, avec la clé de recherche (lecture
+  # seule) écrite par setup.sh dans search-ui/config.js.
+  search-ui:
+    image: nginx:alpine
+    volumes:
+      - ./search-ui:/usr/share/nginx/html:ro
+    ports:
+      - "${BIND_ADDR:?}:8082:80"
+    restart: unless-stopped
+
+  # --- Connecteur Linkding -> Meilisearch ----------------------------------
+  #
+  # Image python standard, sans build : les scripts n'utilisent que la
+  # bibliothèque standard. Toutes les 5 minutes : on cherche un favori juste
+  # après l'avoir enregistré.
+  linkding-sync:
+    image: python:3.12-alpine
+    depends_on:
+      - linkding
+      - meilisearch
+    environment:
+      LINKDING_URL: http://linkding:9090
+      LINKDING_TOKEN: ${LINKDING_TOKEN}
+      MEILI_URL: http://meilisearch:7700
+      # Il faut pouvoir écrire dans l'index : clé maîtresse ici, clé de
+      # recherche seule dans le navigateur.
+      MEILI_KEY: ${MEILI_MASTER_KEY:?}
+      SYNC_INTERVAL: "300"
+    volumes:
+      - ./connectors:/connectors:ro
+    working_dir: /connectors
+    command: ["python3", "linkding_sync.py"]
+    restart: unless-stopped
+
+  # --- Connecteur FreshRSS -> Meilisearch ----------------------------------
+  #
+  # Lit les articles par l'API Google Reader plutôt que dans la base : l'API
+  # survit aux changements de schéma internes. Toutes les 20 minutes, comme
+  # CRON_MIN : synchroniser plus souvent relirait les mêmes articles.
+  freshrss-sync:
+    image: python:3.12-alpine
+    depends_on:
+      - freshrss
+      - meilisearch
+    environment:
+      FRESHRSS_URL: http://freshrss
+      FRESHRSS_USER: ${ADMIN_USER:?}
+      FRESHRSS_API_PASSWORD: ${FRESHRSS_API_PASSWORD:?}
+      MEILI_URL: http://meilisearch:7700
+      MEILI_KEY: ${MEILI_MASTER_KEY:?}
+      SYNC_INTERVAL: "1200"
+      MAX_ARTICLES: "2000"
+    volumes:
+      - ./connectors:/connectors:ro
+    working_dir: /connectors
+    command: ["python3", "freshrss_sync.py"]
+    restart: unless-stopped
+
+volumes:
+  freshrss_data:
+  freshrss_extensions:
+  linkding_data:
+  meili_data:
+  rssbridge_cache:
